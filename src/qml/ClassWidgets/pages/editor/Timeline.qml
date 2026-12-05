@@ -710,6 +710,12 @@ Item {
             duration = Configs.data.schedule.default_duration.break_ || 10
         else if (type === "activity")
             duration = Configs.data.schedule.default_duration.activity || 30
+        else if (type === "morning_check")
+            duration = 10
+        else if (type === "after_school")
+            duration = 40
+        else if (type === "lunch" || type === "nap")
+            duration = 30
         const result = AppCentral.scheduleEditor.addEntryAfter(
             activeTimelineId, type, selectedEntryId, duration
         )

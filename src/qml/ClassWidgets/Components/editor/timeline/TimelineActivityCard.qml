@@ -119,11 +119,18 @@ Item {
     readonly property bool edgeResizeAvailable: root.editable && root.selected
         && !root.compact && root.width >= 36
     readonly property var subject: subjectForEntry()
-    readonly property color baseColor: entry.type === "class"
-        ? (subject && subject.color ? subject.color : "#B1EDF6")
-        : entry.type === "break"
-            ? "#D7EAC2"
-            : "#E7E0F4"
+    readonly property color baseColor: {
+        if (entry.type === "class")
+            return subject && subject.color ? subject.color : "#B1EDF6"
+        switch (entry.type) {
+        case "break": return "#D7EAC2"
+        case "morning_check": return "#FFE0B2"
+        case "after_school": return "#C8E6C9"
+        case "lunch": return "#FFF9C4"
+        case "nap": return "#CFD8DC"
+        default: return "#E7E0F4"
+        }
+    }
     readonly property color surfaceColor: Qt.alpha(
         ColorPalette.atLuminance(baseColor, Theme.currentTheme.isDark ? 0.05 : 0.72),
         0.75
@@ -136,13 +143,30 @@ Item {
     )
     readonly property string title: entry.title || (entry.subjectId
         ? AppCentral.scheduleEditor.subjectNameById(entry.subjectId)
-        : entry.type === "class" ? qsTr("Class")
-        : entry.type === "break" ? qsTr("Break") : qsTr("Activity"))
-    readonly property string iconName: entry.type === "class"
-        ? "ic_fluent_class_20_filled"
-        : entry.type === "break"
-            ? "ic_fluent_drink_coffee_20_filled"
-            : "ic_fluent_alert_20_filled"
+        : defaultTitle())
+    readonly property string iconName: {
+        switch (entry.type) {
+        case "class": return "ic_fluent_class_20_filled"
+        case "break": return "ic_fluent_drink_coffee_20_filled"
+        case "morning_check": return "ic_fluent_checkmark_circle_20_filled"
+        case "after_school": return "ic_fluent_clock_20_filled"
+        case "lunch": return "ic_fluent_food_20_filled"
+        case "nap": return "ic_fluent_bed_20_filled"
+        default: return "ic_fluent_alert_20_filled"
+        }
+    }
+
+    function defaultTitle() {
+        switch (entry.type) {
+        case "class": return qsTr("Class")
+        case "break": return qsTr("Break")
+        case "morning_check": return "晨检"
+        case "after_school": return "课后服务"
+        case "lunch": return "午饭"
+        case "nap": return "午休"
+        default: return qsTr("Activity")
+        }
+    }
 
     signal activated(var entry, Item card)
     signal dragStateChanged(bool active)

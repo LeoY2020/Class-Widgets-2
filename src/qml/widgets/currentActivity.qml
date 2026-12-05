@@ -27,6 +27,10 @@ Widget {
         if (AppCentral.scheduleRuntime.currentStatus === "activity") return qsTr("Activity")
         if (AppCentral.scheduleRuntime.currentStatus === "break") return qsTr("Take a break")
         if (AppCentral.scheduleRuntime.currentStatus === "preparation") return qsTr("Starting soon")
+        if (AppCentral.scheduleRuntime.currentStatus === "morning_check") return "晨检"
+        if (AppCentral.scheduleRuntime.currentStatus === "after_school") return "课后服务"
+        if (AppCentral.scheduleRuntime.currentStatus === "lunch") return "午饭"
+        if (AppCentral.scheduleRuntime.currentStatus === "nap") return "午休"
         return qsTr("Nothing right now")
     }
 
@@ -67,6 +71,10 @@ Widget {
             case "free": case "break": return "#46CEA3"
             case "class": return "#D28B59"
             case "preparation": return "#9151d8"
+            case "morning_check": return "#FFB74D"
+            case "after_school": return "#81C784"
+            case "lunch": return "#FFD54F"
+            case "nap": return "#90A4AE"
             default: return "#605ed2"
         }
     }
@@ -109,6 +117,10 @@ Widget {
                     case "class": return "ic_fluent_class_20_regular"
                     case "preparation": return "ic_fluent_hourglass_half_20_regular"
                     case "activity": return "ic_fluent_alert_20_regular"
+                    case "morning_check": return "ic_fluent_checkmark_circle_20_regular"
+                    case "after_school": return "ic_fluent_clock_20_regular"
+                    case "lunch": return "ic_fluent_food_20_regular"
+                    case "nap": return "ic_fluent_bed_20_regular"
                     default: return "ic_fluent_clock_dismiss_20_regular"
                 }
             }
@@ -116,6 +128,14 @@ Widget {
         }
         Title {
             text: root.displayedActivityText()
+        }
+        Button {
+            // 午休期间在日程名称旁边提供“关闭屏幕”入口。
+            visible: AppCentral.scheduleRuntime.currentEntry.type === "nap"
+            text: "关闭屏幕"
+            icon.name: "ic_fluent_speaker_mute_20_regular"
+            flat: true
+            onClicked: AppCentral.blackScreen.start()
         }
     }
 

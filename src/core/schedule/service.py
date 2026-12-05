@@ -15,6 +15,18 @@ from src.core.schedule.model import (
 from src.core.utils import get_week_number, get_cycle_week
 
 
+# 会出现在“当前/接下来的日程”中的条目类型。晨检、课后服务、午饭和午休
+# 虽然不属于普通课程，但同样需要参与运行时的状态展示。
+DISPLAY_ENTRY_TYPES = {
+    EntryType.CLASS,
+    EntryType.ACTIVITY,
+    EntryType.MORNING_CHECK,
+    EntryType.AFTER_SCHOOL,
+    EntryType.LUNCH,
+    EntryType.NAP,
+}
+
+
 class ScheduleServices:
     def __init__(self, app_central):
         self.app_central = app_central
@@ -183,7 +195,7 @@ class ScheduleServices:
         """
         entries = [
             e for e in day.entries
-            if e.type in {EntryType.CLASS, EntryType.ACTIVITY}
+            if e.type in DISPLAY_ENTRY_TYPES
         ]
         return sorted(entries, key=lambda e: datetime.strptime(e.startTime, "%H:%M").time())
 
@@ -194,7 +206,7 @@ class ScheduleServices:
         next_entries = [
             e for e in day.entries
             if datetime.strptime(e.startTime, "%H:%M").time() > now_time
-            and e.type in {EntryType.CLASS, EntryType.ACTIVITY}
+            and e.type in DISPLAY_ENTRY_TYPES
         ]
         return sorted(next_entries, key=lambda e: datetime.strptime(e.startTime, "%H:%M").time())
 
@@ -216,12 +228,16 @@ class ScheduleServices:
     @staticmethod
     def get_current_status(day: Timeline, now: Optional[datetime] = None, prep_min: int = 2) -> EntryType:
         now = now or datetime.now()
+        current = ScheduleServices.get_current_entry(day, now)
+        # 午休需要保持到结束，不能被下一节课的“预备”状态提前打断。
+        if current and current.type == EntryType.NAP:
+            return EntryType.NAP
+
         if upcoming := ScheduleServices.get_next_entries(day, now):
             next_start = datetime.combine(now.date(), datetime.strptime(upcoming[0].startTime, "%H:%M").time())
             if next_start - timedelta(minutes=prep_min) <= now.replace(microsecond=0):
                 return EntryType.PREPARATION
 
-        current = ScheduleServices.get_current_entry(day, now)
         return current.type if current else EntryType.FREE
 
     @staticmethod

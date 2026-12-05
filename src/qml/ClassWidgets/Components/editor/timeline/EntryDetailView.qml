@@ -10,6 +10,39 @@ Flyout {
     property Item sourceItem: null
     property Item acrylicSourceItem: null
     property var subjects: AppCentral.scheduleRuntime.subjects || []
+    readonly property var entryTypeIds: [
+        "class", "break", "activity",
+        "morning_check", "after_school", "lunch", "nap"
+    ]
+    readonly property bool subjectEditable: typeSegmented.currentIndex === 0
+        || typeSegmented.currentIndex === 3
+        || typeSegmented.currentIndex === 4
+    readonly property bool restrictedSubject: typeSegmented.currentIndex === 3
+        || typeSegmented.currentIndex === 4
+    // 晨检和课后服务只允许语文、英语，或留空。
+    readonly property var allowedSubjects: {
+        if (!root.restrictedSubject)
+            return root.subjects
+        return (root.subjects || []).filter(function(subject) {
+            const id = String(subject.id || "").toLowerCase()
+            const name = String(subject.name || "").toLowerCase()
+            return id === "chinese" || id === "english"
+                || name.indexOf("语文") !== -1 || name.indexOf("英语") !== -1
+                || name.indexOf("chinese") !== -1 || name.indexOf("english") !== -1
+        })
+    }
+
+    function typeIndex(typeId) {
+        for (let i = 0; i < entryTypeIds.length; ++i) {
+            if (entryTypeIds[i] === typeId)
+                return i
+        }
+        return 0
+    }
+
+    function currentTypeId() {
+        return entryTypeIds[Math.max(0, typeSegmented.currentIndex)]
+    }
     readonly property real anchorY: {
         if (!sourceItem)
             return y
@@ -66,9 +99,10 @@ Flyout {
             startTimePicker.setTime(currentEntry.startTime || "08:00")
             endTimePicker.setTime(currentEntry.endTime || "09:00")
 
-            if (currentEntry.type === "class") btnClass.checked = true
-            else if (currentEntry.type === "break") btnBreak.checked = true
-            else btnActivity.checked = true
+            const index = typeIndex(currentEntry.type)
+            const buttons = [btnClass, btnBreak, btnActivity,
+                btnMorningCheck, btnAfterSchool, btnLunch, btnNap]
+            buttons[index].checked = true
 
             // Wait for the new card's geometry before asking Popup to place
             // itself; otherwise a freshly inserted entry can anchor on stale
@@ -84,9 +118,17 @@ Flyout {
     function applyChanges() {
         if (!currentEntry) return false
 
-        const newType = typeSegmented.currentIndex === 0 ? "class"
-                  : typeSegmented.currentIndex === 1 ? "break"
-                  : "activity"
+        const newType = currentTypeId()
+        let subjectId = entrySubject.subjectId || null
+        if (restrictedSubject && subjectId) {
+            const allowed = allowedSubjects.some(function(subject) {
+                return String(subject.id) === String(subjectId)
+            })
+            if (!allowed)
+                subjectId = null
+        }
+        if (!subjectEditable)
+            subjectId = null
 
         const startTime = startTimePicker.time.toString("hh:mm")
         const endTime = endTimePicker.time.toString("hh:mm")
@@ -109,7 +151,7 @@ Flyout {
             currentEntry.id, newType,
             startTime,
             endTime,
-            entrySubject.subjectId || null,
+            subjectId,
             entryTitle.text || null
         )
         if (!result.ok) {
@@ -219,8 +261,9 @@ Flyout {
             readonly property int currentIndex: checkedButton ? checkedButton.index : -1
         }
 
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
+            spacing: 4
 
             RadioButton {
                 id: btnClass
@@ -239,6 +282,30 @@ Flyout {
                 text: qsTr("Activity"); icon.name: "ic_fluent_shifts_activity_20_regular"
                 ButtonGroup.group: typeSegmented
                 property int index: 2
+            }
+            RadioButton {
+                id: btnMorningCheck
+                text: "晨检"; icon.name: "ic_fluent_checkmark_circle_20_regular"
+                ButtonGroup.group: typeSegmented
+                property int index: 3
+            }
+            RadioButton {
+                id: btnAfterSchool
+                text: "课后服务"; icon.name: "ic_fluent_clock_20_regular"
+                ButtonGroup.group: typeSegmented
+                property int index: 4
+            }
+            RadioButton {
+                id: btnLunch
+                text: "午饭"; icon.name: "ic_fluent_food_20_regular"
+                ButtonGroup.group: typeSegmented
+                property int index: 5
+            }
+            RadioButton {
+                id: btnNap
+                text: "午休"; icon.name: "ic_fluent_bed_20_regular"
+                ButtonGroup.group: typeSegmented
+                property int index: 6
             }
         }
 
@@ -259,15 +326,16 @@ Flyout {
             RowLayout {
                 id: subjectGroup
                 spacing: 8
-                visible: typeSegmented.currentIndex === 0
+                visible: root.subjectEditable
 
                 Text { text: qsTr("Subject") }
                 SubjectPickerButton {
                     id: entrySubject
                     Layout.preferredWidth: 95
                     Layout.minimumWidth: 80
-                    subjects: root.subjects
-                    placeholderText: qsTr("Select")
+                    subjects: root.allowedSubjects
+                    allowEmpty: root.restrictedSubject
+                    placeholderText: root.restrictedSubject ? "留空" : qsTr("Select")
                     onSubjectSelected: entrySubject.subjectId = subjectId
                 }
 
@@ -291,6 +359,14 @@ Flyout {
                             return qsTr("Break")
                         case 2:
                             return qsTr("Activity")
+                        case 3:
+                            return "晨检"
+                        case 4:
+                            return "课后服务"
+                        case 5:
+                            return "午饭"
+                        case 6:
+                            return "午休"
                         default:
                             return qsTr("Type a title")
                     }

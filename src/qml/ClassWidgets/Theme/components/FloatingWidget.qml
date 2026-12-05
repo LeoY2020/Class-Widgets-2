@@ -83,6 +83,14 @@ Widget {
             return "#D28B59"
         case "preparation":
             return "#9151d8"
+        case "morning_check":
+            return "#FFB74D"
+        case "after_school":
+            return "#81C784"
+        case "lunch":
+            return "#FFD54F"
+        case "nap":
+            return "#90A4AE"
         default:
             return "#605ed2"
         }
@@ -151,10 +159,12 @@ Widget {
             ColumnLayout {
                 spacing: 2
                 Layout.alignment: Qt.AlignVCenter
-                Title {
-                    font.pixelSize: 28
+                RowLayout {
                     Layout.alignment: Qt.AlignRight
-                    text: AppCentral.scheduleRuntime.currentEntry.title
+                    spacing: 8
+                    Title {
+                        font.pixelSize: 28
+                        text: AppCentral.scheduleRuntime.currentEntry.title
                         || AppCentral.scheduleRuntime.currentSubject.name
                         || (AppCentral.scheduleRuntime.currentStatus === "class"
                           ? qsTr("Class")
@@ -164,7 +174,23 @@ Widget {
                           ? qsTr("Take a break")
                             : AppCentral.scheduleRuntime.currentStatus === "preparation"
                           ? qsTr("Starting soon")
+                          : AppCentral.scheduleRuntime.currentStatus === "morning_check"
+                          ? "晨检"
+                          : AppCentral.scheduleRuntime.currentStatus === "after_school"
+                          ? "课后服务"
+                          : AppCentral.scheduleRuntime.currentStatus === "lunch"
+                          ? "午饭"
+                          : AppCentral.scheduleRuntime.currentStatus === "nap"
+                          ? "午休"
                           : qsTr("Nothing right now"))
+                    }
+                    Button {
+                        visible: AppCentral.scheduleRuntime.currentEntry.type === "nap"
+                        text: "关闭屏幕"
+                        icon.name: "ic_fluent_speaker_mute_20_regular"
+                        flat: true
+                        onClicked: AppCentral.blackScreen.start()
+                    }
                 }
                 // 左侧：文字 + 时间
                 RowLayout {

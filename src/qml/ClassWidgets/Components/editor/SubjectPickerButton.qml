@@ -9,6 +9,7 @@ DropDownButton {
     property string subjectId: ""
     property var subjects: AppCentral.scheduleRuntime.subjects || []
     property bool showSubjectIcon: false
+    property bool allowEmpty: false
     property string placeholderText: qsTr("Select Subject")
 
     signal subjectSelected(string subjectId)
@@ -125,15 +126,26 @@ DropDownButton {
             }
         }
 
-        buttonBox: Button {
-            highlighted: true
-            text: qsTr("Set Subject")
-            onClicked: {
-                if (subjectsGroup.checkedButton) {
-                    root.subjectSelected(subjectsGroup.checkedButton.sid)
+        buttonBox: [
+            Button {
+                highlighted: true
+                text: qsTr("Set Subject")
+                onClicked: {
+                    if (subjectsGroup.checkedButton) {
+                        root.subjectSelected(subjectsGroup.checkedButton.sid)
+                        subjectsFlyout.close()
+                    }
+                }
+            },
+            Button {
+                visible: root.allowEmpty
+                text: "留空"
+                onClicked: {
+                    root.subjectId = ""
+                    root.subjectSelected("")
                     subjectsFlyout.close()
                 }
             }
-        }
+        ]
     }
 }

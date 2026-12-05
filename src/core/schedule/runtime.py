@@ -331,6 +331,21 @@ class ScheduleRuntime(QObject):
                 if entry_title:
                     message = entry_title
                     
+            elif status in {
+                EntryType.MORNING_CHECK.value,
+                EntryType.AFTER_SCHOOL.value,
+                EntryType.LUNCH.value,
+                EntryType.NAP.value,
+            }:
+                title = QCoreApplication.translate("ScheduleRuntime", "Activity Started")
+                entry_title = getattr(self.current_entry, "title", None)
+                if entry_title:
+                    message = entry_title
+                elif self.current_subject:
+                    message = getattr(self.current_subject, "name", "") or None
+                else:
+                    message = None
+
             elif status == EntryType.PREPARATION.value and self.next_entries:
                  title = QCoreApplication.translate("ScheduleRuntime", "Intermission")
                  message = None
@@ -417,7 +432,13 @@ class ScheduleRuntime(QObject):
                 # Choose appropriate notification provider based on status
                 if status == EntryType.CLASS.value:
                     provider = self.class_notification_provider
-                elif status == EntryType.ACTIVITY.value:
+                elif status in {
+                    EntryType.ACTIVITY.value,
+                    EntryType.MORNING_CHECK.value,
+                    EntryType.AFTER_SCHOOL.value,
+                    EntryType.LUNCH.value,
+                    EntryType.NAP.value,
+                }:
                     provider = self.activity_notification_provider
                 elif status in {EntryType.PREPARATION.value, EntryType.BREAK.value}:
                     provider = self.break_notification_provider

@@ -12,6 +12,12 @@ class EntryType(str, Enum):
     ACTIVITY = "activity"
     FREE = "free"
     PREPARATION = "preparation"
+    # 学校日常事务：晨检、课后服务、午饭、午休。
+    # 这些类型与 activity 一样可以带标题，晨检/课后服务还可以带科目。
+    MORNING_CHECK = "morning_check"
+    AFTER_SCHOOL = "after_school"
+    LUNCH = "lunch"
+    NAP = "nap"
 
 
 class WeekType(str, Enum):

@@ -36,8 +36,11 @@ QQW.Window {
     x: screen.virtualX + ((screen.width - width) / 2)  || 0
     y: screen.virtualY + ((screen.height - height) / 2) || 0
     width: screen.width
-    // 少 1px，避免被 Windows 判定为全屏窗口而遮挡任务栏
-    height: Math.max(0, screen.height - 1)
+    // 少 1px，避免被 Windows 判定为全屏窗口而遮挡任务栏；
+    // 午休黑屏时临时铺满整块屏幕。
+    height: blackoutActive ? screen.height : Math.max(0, screen.height - 1)
+
+    readonly property bool blackoutActive: AppCentral.blackScreen.active
 
     property bool initialized: false
     property alias editMode: widgetsLoader.editMode
@@ -64,6 +67,186 @@ QQW.Window {
                 duration: 200
                 easing.type: Easing.InOutQuad
             }
+        }
+    }
+
+    // ── 午休黑屏 ──────────────────────────────────────────────────────
+    // 先把小组件区域盖成黑色，再从小组件边缘扩散到整屏；退出时反向播放。
+    Rectangle {
+        id: blackScreenOverlay
+        objectName: "blackScreenOverlay"
+        visible: false
+        z: 10000
+        color: "black"
+        property bool fullActive: false
+        property real bx: 0
+        property real by: 0
+        property real bw: 0
+        property real bh: 0
+        property real bradius: 0
+        property real startX: 0
+        property real startY: 0
+        property real startW: 0
+        property real startH: 0
+
+        x: bx
+        y: by
+        width: bw
+        height: bh
+        radius: bradius
+
+        Button {
+            id: blackScreenExitButton
+            visible: blackScreenOverlay.fullActive
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 24
+            text: "退出黑屏"
+            icon.name: "ic_fluent_arrow_exit_20_regular"
+            highlighted: true
+            onClicked: AppCentral.blackScreen.stop()
+        }
+    }
+
+    SequentialAnimation {
+        id: blackScreenExpandAnimation
+        PauseAnimation { duration: 220 }
+        ParallelAnimation {
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bx"
+                to: 0
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "by"
+                to: 0
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bw"
+                to: root.width
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bh"
+                to: root.height
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bradius"
+                to: 0
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+        }
+        ScriptAction {
+            script: blackScreenOverlay.fullActive = true
+        }
+    }
+
+    SequentialAnimation {
+        id: blackScreenCollapseAnimation
+        ParallelAnimation {
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bx"
+                to: blackScreenOverlay.startX
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "by"
+                to: blackScreenOverlay.startY
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bw"
+                to: blackScreenOverlay.startW
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bh"
+                to: blackScreenOverlay.startH
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                target: blackScreenOverlay
+                property: "bradius"
+                to: Math.max(0, Configs.data.preferences.widget_corner_radius)
+                duration: 560
+                easing.type: Easing.InOutQuad
+            }
+        }
+        ScriptAction {
+            script: blackScreenOverlay.visible = false
+        }
+    }
+
+    function beginBlackScreen() {
+        blackScreenCollapseAnimation.stop()
+        blackScreenExpandAnimation.stop()
+
+        var startW = widgetsLoader.width > 0 ? widgetsLoader.width : 220
+        var startH = widgetsLoader.height > 0 ? widgetsLoader.height : 100
+        var startX = widgetsLoader.width > 0 ? widgetsLoader.x
+            : (root.width - startW) / 2
+        var startY = widgetsLoader.height > 0 ? widgetsLoader.y
+            : (root.height - startH) / 2
+
+        blackScreenOverlay.startX = startX
+        blackScreenOverlay.startY = startY
+        blackScreenOverlay.startW = startW
+        blackScreenOverlay.startH = startH
+        blackScreenOverlay.bx = startX
+        blackScreenOverlay.by = startY
+        blackScreenOverlay.bw = startW
+        blackScreenOverlay.bh = startH
+        blackScreenOverlay.bradius = Math.max(0, Configs.data.preferences.widget_corner_radius)
+        blackScreenOverlay.fullActive = false
+        blackScreenOverlay.visible = true
+        root.flags = root.flags & ~Qt.WindowTransparentForInput
+        blackScreenExpandAnimation.restart()
+    }
+
+    function endBlackScreen() {
+        blackScreenExpandAnimation.stop()
+        blackScreenOverlay.fullActive = false
+        if (!blackScreenOverlay.visible)
+            return
+        blackScreenCollapseAnimation.restart()
+    }
+
+    onBlackoutActiveChanged: {
+        if (blackoutActive)
+            beginBlackScreen()
+        else
+            endBlackScreen()
+    }
+
+    // 午休结束（当前条目不再是 nap）时自动退出黑屏。
+    Connections {
+        target: AppCentral.scheduleRuntime
+        function onUpdated() {
+            if (!AppCentral.blackScreen.active)
+                return
+            const current = AppCentral.scheduleRuntime.currentEntry
+            if (!current || current.type !== "nap")
+                AppCentral.blackScreen.stop()
         }
     }
 

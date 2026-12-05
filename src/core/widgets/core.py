@@ -1,4 +1,5 @@
-﻿from pathlib import Path
+import sys
+from pathlib import Path
 from PySide6.QtCore import QObject, Signal, QRect, QPointF, Qt, QTimer
 from PySide6.QtGui import QRegion, QCursor
 from loguru import logger
@@ -40,6 +41,18 @@ class WidgetsWindow(ReleasableWindow, QObject):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_mouse_state)
         self.timer.start(33)  # 大约每秒30帧检测一次
+        black_screen = getattr(self.app_central, "black_screen", None)
+        if black_screen is not None:
+            black_screen.activeChanged.connect(self._on_black_screen_changed)
+
+    def _on_black_screen_changed(self, active: bool):
+        """黑屏遮罩出现/收起时同步窗口输入区域。
+
+        收起动画需要一段时间，动画结束后再刷新一次，避免黑色遮罩扩散时
+        被旧的窗口 mask 裁掉。
+        """
+        self.schedule_mask_update()
+        QTimer.singleShot(1200, self.schedule_mask_update)
 
     def run(self):
         """启动widgets窗口"""
@@ -190,6 +203,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
                 logger.info("Floating widget container connected for mask updates")
 
             self.schedule_mask_update()
+            QTimer.singleShot(150, self._apply_blur_behind)
             self._qml_ready = True
             self.qmlReady.emit()
             return
@@ -223,6 +237,64 @@ class WidgetsWindow(ReleasableWindow, QObject):
             description = warning.description()
             logger.warning("Theme QML warning at {}: {}", source_path, description)
 
+    def _apply_blur_behind(self):
+        """为小组件窗口启用 Windows 原生背景模糊（高斯模糊效果）。
+
+        使用未公开的 ``SetWindowCompositionAttribute``，
+        ``ACCENT_ENABLE_BLURBEHIND`` 会模糊窗口后面的桌面内容；窗口本身
+        通过 mask 只保留小组件区域，因此看起来就是小组件背景高斯模糊。
+        非 Windows 或调用失败时静默跳过，不影响程序运行。
+        """
+        if sys.platform != "win32" or not self.root_window:
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class AccentPolicy(ctypes.Structure):
+                _fields_ = [
+                    ("AccentState", ctypes.c_int),
+                    ("AccentFlags", ctypes.c_int),
+                    ("GradientColor", ctypes.c_uint),
+                    ("AnimationId", ctypes.c_int),
+                ]
+
+            class WindowCompositionAttribData(ctypes.Structure):
+                _fields_ = [
+                    ("Attribute", ctypes.c_int),
+                    ("Data", ctypes.c_void_p),
+                    ("SizeOfData", ctypes.c_size_t),
+                ]
+
+            accent = AccentPolicy()
+            accent.AccentState = 3  # ACCENT_ENABLE_BLURBEHIND
+            accent.AccentFlags = 0
+            accent.GradientColor = 0
+            accent.AnimationId = 0
+
+            data = WindowCompositionAttribData()
+            data.Attribute = 19  # WCA_ACCENT_POLICY
+            data.Data = ctypes.cast(
+                ctypes.pointer(accent), ctypes.c_void_p
+            )
+            data.SizeOfData = ctypes.sizeof(accent)
+
+            set_window_composition_attribute = (
+                ctypes.windll.user32.SetWindowCompositionAttribute
+            )
+            set_window_composition_attribute.argtypes = [
+                wintypes.HWND,
+                ctypes.POINTER(WindowCompositionAttribData),
+            ]
+            set_window_composition_attribute.restype = wintypes.BOOL
+            set_window_composition_attribute(
+                wintypes.HWND(int(self.root_window.winId())),
+                ctypes.byref(data),
+            )
+            logger.info("Enabled native blur behind for widget window")
+        except Exception:
+            logger.exception("Failed to enable widget background blur")
+
     def _apply_empty_mask(self):
         """Keep a failed or incomplete QML load from exposing the full window."""
         self.interactive_rect = QRegion()
@@ -248,6 +320,17 @@ class WidgetsWindow(ReleasableWindow, QObject):
             # An empty region clears the native mask and makes this full-screen
             # transparent window cover the entire desktop while QML is loading.
             self._apply_empty_mask()
+            return
+
+        black_screen_overlay = self.root_window.findChild(
+            QObject, "blackScreenOverlay"
+        )
+        if black_screen_overlay and black_screen_overlay.property("visible"):
+            # 黑屏遮罩需要覆盖整屏并接收“退出黑屏”按钮的点击。
+            self.interactive_rect = QRegion(
+                QRect(0, 0, self.root_window.width(), self.root_window.height())
+            )
+            self.root_window.setMask(QRegion())
             return
 
         menu_show = widgets_loader.property("menuVisible") or False
@@ -321,6 +404,8 @@ class WidgetsWindow(ReleasableWindow, QObject):
     def update_mouse_state(self):
         if not self.interactive_rect:
             return  # 没有 mask 就不处理
+        if getattr(self.app_central.black_screen, "active", False):
+            return  # 午休黑屏时不参与悬停淡出
         if not self.app_central.configs.interactions.hover_fade:
             return  # 配置文件
 

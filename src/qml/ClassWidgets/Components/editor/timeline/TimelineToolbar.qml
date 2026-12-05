@@ -259,6 +259,42 @@ Item {
                         visible: root.compactLayout && parent.hovered
                     }
                 }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    flat: true
+                    text: root.compactLayout ? "" : "晨检"
+                    icon.name: "ic_fluent_checkmark_circle_20_regular"
+                    onClicked: root.addRequested("morning_check")
+                    ToolTip { text: "晨检"; visible: root.compactLayout && parent.hovered }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    flat: true
+                    text: root.compactLayout ? "" : "课后"
+                    icon.name: "ic_fluent_clock_20_regular"
+                    onClicked: root.addRequested("after_school")
+                    ToolTip { text: "课后服务"; visible: root.compactLayout && parent.hovered }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    flat: true
+                    text: root.compactLayout ? "" : "午饭"
+                    icon.name: "ic_fluent_food_20_regular"
+                    onClicked: root.addRequested("lunch")
+                    ToolTip { text: "午饭"; visible: root.compactLayout && parent.hovered }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    flat: true
+                    text: root.compactLayout ? "" : "午休"
+                    icon.name: "ic_fluent_bed_20_regular"
+                    onClicked: root.addRequested("nap")
+                    ToolTip { text: "午休"; visible: root.compactLayout && parent.hovered }
+                }
             }
         }
     }

@@ -181,6 +181,38 @@ ColumnLayout {
             visible: parent.expanded
         }
 
+        Button {
+            flat: true
+            icon.name: "ic_fluent_checkmark_circle_20_regular"
+            text: "晨检"
+            onClicked: addEntry("morning_check")
+            visible: parent.expanded
+        }
+
+        Button {
+            flat: true
+            icon.name: "ic_fluent_clock_20_regular"
+            text: "课后服务"
+            onClicked: addEntry("after_school")
+            visible: parent.expanded
+        }
+
+        Button {
+            flat: true
+            icon.name: "ic_fluent_food_20_regular"
+            text: "午饭"
+            onClicked: addEntry("lunch")
+            visible: parent.expanded
+        }
+
+        Button {
+            flat: true
+            icon.name: "ic_fluent_bed_20_regular"
+            text: "午休"
+            onClicked: addEntry("nap")
+            visible: parent.expanded
+        }
+
         DropDownButton {
             flat: true
             icon.name: "ic_fluent_add_20_regular"
@@ -204,6 +236,11 @@ ColumnLayout {
                 text: qsTr("Activity")
                 onTriggered: addEntry("activity")
             }
+
+            MenuItem { icon.name: "ic_fluent_checkmark_circle_20_regular"; text: "晨检"; onTriggered: addEntry("morning_check") }
+            MenuItem { icon.name: "ic_fluent_clock_20_regular"; text: "课后服务"; onTriggered: addEntry("after_school") }
+            MenuItem { icon.name: "ic_fluent_food_20_regular"; text: "午饭"; onTriggered: addEntry("lunch") }
+            MenuItem { icon.name: "ic_fluent_bed_20_regular"; text: "午休"; onTriggered: addEntry("nap") }
         }
 
         Item {
@@ -293,6 +330,9 @@ ColumnLayout {
         let duration = Configs.data.schedule.default_duration.class_ || 40
         if (type === "break") duration = Configs.data.schedule.default_duration.break_ || 10
         else if (type === "activity") duration = Configs.data.schedule.default_duration.activity || 30
+        else if (type === "morning_check") duration = 10
+        else if (type === "after_school") duration = 40
+        else if (type === "lunch" || type === "nap") duration = 30
 
         if (entries.length > 0) {
             if (root.currentIndex >= 0) {

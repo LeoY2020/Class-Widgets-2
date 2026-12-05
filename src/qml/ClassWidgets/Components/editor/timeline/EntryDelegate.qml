@@ -234,6 +234,10 @@ Card {
                         case "class": return qsTr("Class")
                         case "break": return qsTr("Break")
                         case "activity": return qsTr("Activity")
+                        case "morning_check": return "晨检"
+                        case "after_school": return "课后服务"
+                        case "lunch": return "午饭"
+                        case "nap": return "午休"
                         default: return qsTr("Unknown Type")
                     }
                 }

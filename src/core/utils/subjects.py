@@ -22,6 +22,11 @@ DEFAULT_SUBJECTS = [
     {"id": "pe", "name": "Physical Education", "simplifiedName": "PE", "icon": "ic_fluent_person_running_20_regular", "color": "#CDDC39", "isLocalClassRoom": False},
     {"id": "it", "name": "Information Technology", "simplifiedName": "IT", "icon": "ic_fluent_laptop_20_regular", "color": "#607D8B", "isLocalClassRoom": True},
     {"id": "generaltech", "name": "General Technology", "simplifiedName": "GenTech", "icon": "ic_fluent_wrench_settings_20_regular", "color": "#FF9800", "isLocalClassRoom": True},
+    # 中国中小学常见科目。名称直接使用中文，避免旧翻译包缺少条目时显示英文。
+    {"id": "practical", "name": "综合实践", "simplifiedName": "实践", "icon": "ic_fluent_briefcase_20_regular", "color": "#26A69A", "isLocalClassRoom": True},
+    {"id": "labortech", "name": "劳技", "simplifiedName": "劳技", "icon": "ic_fluent_wrench_settings_20_regular", "color": "#8D6E63", "isLocalClassRoom": True},
+    {"id": "morality", "name": "道法", "simplifiedName": "道法", "icon": "ic_fluent_book_globe_20_regular", "color": "#AB47BC", "isLocalClassRoom": True},
+    {"id": "calligraphy", "name": "书法", "simplifiedName": "书法", "icon": "ic_fluent_edit_20_regular", "color": "#5C6BC0", "isLocalClassRoom": True},
     {"id": "elective", "name": "Elective", "simplifiedName": "Elective", "icon": "ic_fluent_sign_out_20_regular", "color": "#9E9E9E", "isLocalClassRoom": False},
     {"id": "selfstudy", "name": "Self Study", "simplifiedName": "Study", "icon": "ic_fluent_notebook_20_regular", "color": "#607D8B", "isLocalClassRoom": True},
     {"id": "club", "name": "Club", "simplifiedName": "Club", "icon": "ic_fluent_people_team_20_regular", "color": "#673AB7", "isLocalClassRoom": True},
@@ -76,6 +81,10 @@ def translate_sources():
     QCoreApplication.translate("Subjects", "Physical Education")
     QCoreApplication.translate("Subjects", "Information Technology")
     QCoreApplication.translate("Subjects", "General Technology")
+    QCoreApplication.translate("Subjects", "综合实践")
+    QCoreApplication.translate("Subjects", "劳技")
+    QCoreApplication.translate("Subjects", "道法")
+    QCoreApplication.translate("Subjects", "书法")
     QCoreApplication.translate("Subjects", "Elective")
     QCoreApplication.translate("Subjects", "Self Study")
     QCoreApplication.translate("Subjects", "Club")
@@ -101,6 +110,10 @@ def translate_sources():
     QCoreApplication.translate("SubjectsSimplified", "PE")
     QCoreApplication.translate("SubjectsSimplified", "IT")
     QCoreApplication.translate("SubjectsSimplified", "GenTech")
+    QCoreApplication.translate("SubjectsSimplified", "实践")
+    QCoreApplication.translate("SubjectsSimplified", "劳技")
+    QCoreApplication.translate("SubjectsSimplified", "道法")
+    QCoreApplication.translate("SubjectsSimplified", "书法")
     QCoreApplication.translate("SubjectsSimplified", "Elective")
     QCoreApplication.translate("SubjectsSimplified", "Study")
     QCoreApplication.translate("SubjectsSimplified", "Club")

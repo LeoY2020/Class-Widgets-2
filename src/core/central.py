@@ -51,6 +51,7 @@ from src.core.themes import ThemeManager
 from src.core.timer import UnionUpdateTimer
 from src.core.updater import UpdaterBridge
 from src.core.utils import AppTranslator, UtilsBackend
+from src.core.utils.black_screen import BlackScreenController
 from src.core.utils.instance_locker import SingleInstanceGuard
 from src.core.widgets import WidgetsWindow, WidgetListModel
 from src.core.automations.manager import AutomationManager
@@ -149,6 +150,7 @@ class AppCentral(QObject):  # Class Widgets 的中枢
         self.notification_service: NotificationService = NotificationService(self._notification, self.configs)
 
     def _initialize_utils(self) -> None:
+        self.black_screen = BlackScreenController(self)
         self.plugin_api: PluginAPI = PluginAPI(self)
         self.app_translator: AppTranslator = AppTranslator(self)
         self._register_shortcuts()
@@ -343,6 +345,7 @@ class AppCentral(QObject):  # Class Widgets 的中枢
         # 每一项都在 try 内解析属性：崩溃发生在启动完成前时也要能安全退出。
         cleanup_steps = (
             ("configuration save", lambda: self._save_config_on_exit()),
+            ("black screen restore", self.black_screen.release),
             ("update timer stop", lambda: self.union_update_timer.stop()),
             ("main window release", lambda: self.widgets_window.release()),
             ("auxiliary window release", lambda: self.window_manager.release_all()),
@@ -380,6 +383,10 @@ class AppCentral(QObject):  # Class Widgets 的中枢
     @Property(QObject, notify=updated)
     def scheduleManager(self):  # 课程表管理器
         return self.schedule_manager
+
+    @Property(QObject, notify=initialized)
+    def blackScreen(self) -> QObject:
+        return self.black_screen
 
     @Property(QObject, notify=initialized)
     def translator(self):
