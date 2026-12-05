@@ -203,7 +203,6 @@ class WidgetsWindow(ReleasableWindow, QObject):
                 logger.info("Floating widget container connected for mask updates")
 
             self.schedule_mask_update()
-            QTimer.singleShot(150, self._apply_blur_behind)
             self._qml_ready = True
             self.qmlReady.emit()
             return
@@ -237,12 +236,12 @@ class WidgetsWindow(ReleasableWindow, QObject):
             description = warning.description()
             logger.warning("Theme QML warning at {}: {}", source_path, description)
 
-    def _apply_blur_behind(self):
-        """为小组件窗口启用 Windows 原生背景模糊（高斯模糊效果）。
+    def _set_widget_blur(self, enabled: bool):
+        """只对小组件区域启用 Windows 原生背景模糊。
 
-        使用未公开的 ``SetWindowCompositionAttribute``，
-        ``ACCENT_ENABLE_BLURBEHIND`` 会模糊窗口后面的桌面内容；窗口本身
-        通过 mask 只保留小组件区域，因此看起来就是小组件背景高斯模糊。
+        这里使用 ``DwmEnableBlurBehindWindow`` 并传入由小组件 mask 组成的
+        区域，而不是 ``SetWindowCompositionAttribute``。后者会作用于整个
+        窗口矩形，导致全屏都被模糊；传入区域后只有小组件背后会被模糊。
         非 Windows 或调用失败时静默跳过，不影响程序运行。
         """
         if sys.platform != "win32" or not self.root_window:
@@ -251,53 +250,77 @@ class WidgetsWindow(ReleasableWindow, QObject):
             import ctypes
             from ctypes import wintypes
 
-            class AccentPolicy(ctypes.Structure):
+            class DwmBlurBehind(ctypes.Structure):
                 _fields_ = [
-                    ("AccentState", ctypes.c_int),
-                    ("AccentFlags", ctypes.c_int),
-                    ("GradientColor", ctypes.c_uint),
-                    ("AnimationId", ctypes.c_int),
+                    ("dwFlags", wintypes.DWORD),
+                    ("fEnable", wintypes.BOOL),
+                    ("hRgnBlur", wintypes.HANDLE),
+                    ("fTransitionOnMaximized", wintypes.BOOL),
                 ]
 
-            class WindowCompositionAttribData(ctypes.Structure):
-                _fields_ = [
-                    ("Attribute", ctypes.c_int),
-                    ("Data", ctypes.c_void_p),
-                    ("SizeOfData", ctypes.c_size_t),
-                ]
+            dwm_bb_enable = 0x1
+            dwm_bb_blur_region = 0x2
+            rgn_or = 0x2
 
-            accent = AccentPolicy()
-            accent.AccentState = 3  # ACCENT_ENABLE_BLURBEHIND
-            accent.AccentFlags = 0
-            accent.GradientColor = 0
-            accent.AnimationId = 0
-
-            data = WindowCompositionAttribData()
-            data.Attribute = 19  # WCA_ACCENT_POLICY
-            data.Data = ctypes.cast(
-                ctypes.pointer(accent), ctypes.c_void_p
-            )
-            data.SizeOfData = ctypes.sizeof(accent)
-
-            set_window_composition_attribute = (
-                ctypes.windll.user32.SetWindowCompositionAttribute
-            )
-            set_window_composition_attribute.argtypes = [
-                wintypes.HWND,
-                ctypes.POINTER(WindowCompositionAttribData),
+            gdi32 = ctypes.windll.gdi32
+            gdi32.CreateRectRgn.restype = wintypes.HANDLE
+            gdi32.CreateRectRgn.argtypes = [
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
             ]
-            set_window_composition_attribute.restype = wintypes.BOOL
-            set_window_composition_attribute(
-                wintypes.HWND(int(self.root_window.winId())),
-                ctypes.byref(data),
+            gdi32.CombineRgn.restype = ctypes.c_int
+            gdi32.CombineRgn.argtypes = [
+                wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
+                ctypes.c_int,
+            ]
+            gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+
+            dwmapi = ctypes.windll.dwmapi
+            dwmapi.DwmEnableBlurBehindWindow.argtypes = [
+                wintypes.HWND, ctypes.POINTER(DwmBlurBehind),
+            ]
+
+            hwnd = wintypes.HWND(int(self.root_window.winId()))
+
+            if not enabled or self.interactive_rect.isEmpty():
+                blur_data = DwmBlurBehind(dwm_bb_enable, False, None, False)
+                dwmapi.DwmEnableBlurBehindWindow(
+                    hwnd, ctypes.byref(blur_data)
+                )
+                return
+
+            region_handle = gdi32.CreateRectRgn(0, 0, 0, 0)
+            if not region_handle:
+                return
+
+            dpr = float(self.root_window.devicePixelRatio() or 1.0)
+            for rect in self.interactive_rect.rects():
+                sub_region = gdi32.CreateRectRgn(
+                    int(rect.left() * dpr),
+                    int(rect.top() * dpr),
+                    int((rect.left() + rect.width()) * dpr),
+                    int((rect.top() + rect.height()) * dpr),
+                )
+                if sub_region:
+                    gdi32.CombineRgn(
+                        region_handle, region_handle, sub_region, rgn_or
+                    )
+                    gdi32.DeleteObject(ctypes.c_void_p(sub_region))
+
+            blur_data = DwmBlurBehind(
+                dwm_bb_enable | dwm_bb_blur_region,
+                True,
+                region_handle,
+                False,
             )
-            logger.info("Enabled native blur behind for widget window")
+            dwmapi.DwmEnableBlurBehindWindow(hwnd, ctypes.byref(blur_data))
+            gdi32.DeleteObject(ctypes.c_void_p(region_handle))
         except Exception:
-            logger.exception("Failed to enable widget background blur")
+            logger.exception("Failed to update widget background blur")
 
     def _apply_empty_mask(self):
         """Keep a failed or incomplete QML load from exposing the full window."""
         self.interactive_rect = QRegion()
+        self._set_widget_blur(False)
         if self.root_window:
             self.root_window.setMask(QRegion(QRect(0, 0, 1, 1)))
 
@@ -331,6 +354,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
                 QRect(0, 0, self.root_window.width(), self.root_window.height())
             )
             self.root_window.setMask(QRegion())
+            self._set_widget_blur(False)
             return
 
         menu_show = widgets_loader.property("menuVisible") or False
@@ -338,6 +362,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
         if menu_show or edit_mode:
             self.interactive_rect = QRegion()
             self.root_window.setMask(QRegion())
+            self._set_widget_blur(False)
             return
 
         # 小组件在 WidgetsLayout（水平 ListView）中。ListView 会把 delegate 挂到自己的
@@ -400,6 +425,8 @@ class WidgetsWindow(ReleasableWindow, QObject):
             # minimal non-empty mask until a widget has a valid geometry.
             mask = QRegion(QRect(0, 0, 1, 1))
         self.root_window.setMask(mask)
+        # 只模糊小组件实际占据的区域，避免整屏模糊。
+        self._set_widget_blur(not self.interactive_rect.isEmpty())
 
     def update_mouse_state(self):
         if not self.interactive_rect:
