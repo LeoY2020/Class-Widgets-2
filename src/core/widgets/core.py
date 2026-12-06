@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 from PySide6.QtCore import QObject, Signal, QRect, QPointF, Qt, QTimer
 from PySide6.QtGui import QRegion, QCursor
+from PySide6.QtWidgets import QWidget
 from loguru import logger
 
 from src.core import QML_PATH
@@ -29,6 +30,8 @@ class WidgetsWindow(ReleasableWindow, QObject):
         self.interactive_rect = QRegion()
         self._mask_update_pending = False
         self._qml_ready = False
+        # 每个小组件对应一个透明模糊窗口，只覆盖小组件自身区域。
+        self._blur_windows: list[QWidget] = []
         
         # 初始化主题拦截器
         self.interceptor = ThemeUrlInterceptor(self)
@@ -69,6 +72,10 @@ class WidgetsWindow(ReleasableWindow, QObject):
         timer = getattr(self, "timer", None)
         if timer:
             timer.stop()
+        for helper in self._blur_windows:
+            helper.close()
+            helper.deleteLater()
+        self._blur_windows.clear()
         try:
             self.app_central.theme_manager.themeChanged.disconnect(self.on_theme_changed)
         except (RuntimeError, TypeError):
@@ -236,84 +243,121 @@ class WidgetsWindow(ReleasableWindow, QObject):
             description = warning.description()
             logger.warning("Theme QML warning at {}: {}", source_path, description)
 
-    def _set_widget_blur(self, enabled: bool):
-        """只对小组件区域启用 Windows 原生背景模糊。
+    def _ensure_blur_helpers(self, count: int):
+        """创建只覆盖单个小组件区域的透明模糊窗口。"""
+        while len(self._blur_windows) < count:
+            helper = QWidget()
+            helper.setWindowFlags(
+                Qt.Tool
+                | Qt.FramelessWindowHint
+                | Qt.WindowTransparentForInput
+                | Qt.WindowDoesNotAcceptFocus
+                | Qt.WindowStaysOnTopHint
+            )
+            helper.setAttribute(Qt.WA_TranslucentBackground, True)
+            helper.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            helper.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            helper.setFocusPolicy(Qt.NoFocus)
+            helper.show()
+            self._blur_windows.append(helper)
 
-        这里使用 ``DwmEnableBlurBehindWindow`` 并传入由小组件 mask 组成的
-        区域，而不是 ``SetWindowCompositionAttribute``。后者会作用于整个
-        窗口矩形，导致全屏都被模糊；传入区域后只有小组件背后会被模糊。
-        非 Windows 或调用失败时静默跳过，不影响程序运行。
-        """
-        if sys.platform != "win32" or not self.root_window:
-            return
+    @staticmethod
+    def _enable_accent_blur(helper: QWidget):
+        """对单个辅助窗口启用 Acrylic 模糊，区域仅等于该小组件。"""
         try:
             import ctypes
             from ctypes import wintypes
 
-            class DwmBlurBehind(ctypes.Structure):
+            class AccentPolicy(ctypes.Structure):
                 _fields_ = [
-                    ("dwFlags", wintypes.DWORD),
-                    ("fEnable", wintypes.BOOL),
-                    ("hRgnBlur", wintypes.HANDLE),
-                    ("fTransitionOnMaximized", wintypes.BOOL),
+                    ("AccentState", ctypes.c_int),
+                    ("AccentFlags", ctypes.c_int),
+                    ("GradientColor", ctypes.c_uint),
+                    ("AnimationId", ctypes.c_int),
                 ]
 
-            dwm_bb_enable = 0x1
-            dwm_bb_blur_region = 0x2
-            rgn_or = 0x2
+            class WindowCompositionAttribData(ctypes.Structure):
+                _fields_ = [
+                    ("Attribute", ctypes.c_int),
+                    ("Data", ctypes.c_void_p),
+                    ("SizeOfData", ctypes.c_size_t),
+                ]
 
-            gdi32 = ctypes.windll.gdi32
-            gdi32.CreateRectRgn.restype = wintypes.HANDLE
-            gdi32.CreateRectRgn.argtypes = [
-                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-            ]
-            gdi32.CombineRgn.restype = ctypes.c_int
-            gdi32.CombineRgn.argtypes = [
-                wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
-                ctypes.c_int,
-            ]
-            gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+            accent = AccentPolicy()
+            accent.AccentState = 4  # ACCENT_ENABLE_ACRYLICBLURBEHIND
+            accent.AccentFlags = 0
+            accent.GradientColor = 0x01000000  # 近乎全透明，仅提供模糊
+            accent.AnimationId = 0
 
-            dwmapi = ctypes.windll.dwmapi
-            dwmapi.DwmEnableBlurBehindWindow.argtypes = [
-                wintypes.HWND, ctypes.POINTER(DwmBlurBehind),
-            ]
+            data = WindowCompositionAttribData()
+            data.Attribute = 19  # WCA_ACCENT_POLICY
+            data.Data = ctypes.cast(ctypes.pointer(accent), ctypes.c_void_p)
+            data.SizeOfData = ctypes.sizeof(accent)
 
-            hwnd = wintypes.HWND(int(self.root_window.winId()))
-
-            if not enabled or self.interactive_rect.isEmpty():
-                blur_data = DwmBlurBehind(dwm_bb_enable, False, None, False)
-                dwmapi.DwmEnableBlurBehindWindow(
-                    hwnd, ctypes.byref(blur_data)
-                )
-                return
-
-            region_handle = gdi32.CreateRectRgn(0, 0, 0, 0)
-            if not region_handle:
-                return
-
-            dpr = float(self.root_window.devicePixelRatio() or 1.0)
-            for rect in self.interactive_rect.rects():
-                sub_region = gdi32.CreateRectRgn(
-                    int(rect.left() * dpr),
-                    int(rect.top() * dpr),
-                    int((rect.left() + rect.width()) * dpr),
-                    int((rect.top() + rect.height()) * dpr),
-                )
-                if sub_region:
-                    gdi32.CombineRgn(
-                        region_handle, region_handle, sub_region, rgn_or
-                    )
-                    gdi32.DeleteObject(ctypes.c_void_p(sub_region))
-
-            blur_data = DwmBlurBehind(
-                dwm_bb_enable | dwm_bb_blur_region,
-                True,
-                region_handle,
-                False,
+            set_window_composition_attribute = (
+                ctypes.windll.user32.SetWindowCompositionAttribute
             )
-            dwmapi.DwmEnableBlurBehindWindow(hwnd, ctypes.byref(blur_data))
-            gdi32.DeleteObject(ctypes.c_void_p(region_handle))
+            set_window_composition_attribute.argtypes = [
+                wintypes.HWND,
+                ctypes.POINTER(WindowCompositionAttribData),
+            ]
+            set_window_composition_attribute.restype = wintypes.BOOL
+            set_window_composition_attribute(
+                wintypes.HWND(int(helper.winId())),
+                ctypes.byref(data),
+            )
+        except Exception:
+            logger.exception("Failed to enable widget background blur")
+
+    def _set_widget_blur(self, enabled: bool):
+        """只对每个小组件自身的矩形区域启用背景模糊。
+
+        主窗口是整个屏幕大小的透明窗口，直接在主窗口上启用
+        ``SetWindowCompositionAttribute`` 会把整屏都模糊掉。这里改为给每个
+        小组件创建一个与它完全等大的透明辅助窗口，只对这些小窗口启用
+        Acrylic 模糊，并把它们压在主窗口下方，因此只有小组件背景被模糊。
+        """
+        if sys.platform != "win32" or not self.root_window:
+            return
+
+        rects = self.interactive_rect.rects() if enabled else []
+        if not rects:
+            for helper in self._blur_windows:
+                helper.hide()
+            return
+
+        self._ensure_blur_helpers(len(rects))
+        try:
+            import ctypes
+
+            swp_nosize = 0x0001
+            swp_nomove = 0x0002
+            swp_noactivate = 0x0010
+            main_hwnd = int(self.root_window.winId())
+
+            for index, helper in enumerate(self._blur_windows):
+                if index >= len(rects):
+                    helper.hide()
+                    continue
+
+                rect = rects[index]
+                helper.setGeometry(
+                    int(self.root_window.x() + rect.x()),
+                    int(self.root_window.y() + rect.y()),
+                    int(rect.width()),
+                    int(rect.height()),
+                )
+                helper.show()
+                if not helper.property("cw_blur_enabled"):
+                    self._enable_accent_blur(helper)
+                    helper.setProperty("cw_blur_enabled", True)
+                # 辅助窗口保持在主窗口正下方，避免遮住小组件内容。
+                ctypes.windll.user32.SetWindowPos(
+                    int(helper.winId()),
+                    main_hwnd,
+                    0, 0, 0, 0,
+                    swp_nosize | swp_nomove | swp_noactivate,
+                )
         except Exception:
             logger.exception("Failed to update widget background blur")
 
