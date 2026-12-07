@@ -309,7 +309,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
         except Exception:
             logger.exception("Failed to enable widget background blur")
 
-    def _set_widget_blur(self, enabled: bool):
+    def _set_widget_blur(self, rects: list[QRect]):
         """只对每个小组件自身的矩形区域启用背景模糊。
 
         主窗口是整个屏幕大小的透明窗口，直接在主窗口上启用
@@ -320,7 +320,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
         if sys.platform != "win32" or not self.root_window:
             return
 
-        rects = self.interactive_rect.rects() if enabled else []
+        rects = rects or []
         if not rects:
             for helper in self._blur_windows:
                 helper.hide()
@@ -364,7 +364,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
     def _apply_empty_mask(self):
         """Keep a failed or incomplete QML load from exposing the full window."""
         self.interactive_rect = QRegion()
-        self._set_widget_blur(False)
+        self._set_widget_blur([])
         if self.root_window:
             self.root_window.setMask(QRegion(QRect(0, 0, 1, 1)))
 
@@ -398,7 +398,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
                 QRect(0, 0, self.root_window.width(), self.root_window.height())
             )
             self.root_window.setMask(QRegion())
-            self._set_widget_blur(False)
+            self._set_widget_blur([])
             return
 
         menu_show = widgets_loader.property("menuVisible") or False
@@ -406,12 +406,13 @@ class WidgetsWindow(ReleasableWindow, QObject):
         if menu_show or edit_mode:
             self.interactive_rect = QRegion()
             self.root_window.setMask(QRegion())
-            self._set_widget_blur(False)
+            self._set_widget_blur([])
             return
 
         # 小组件在 WidgetsLayout（水平 ListView）中。ListView 会把 delegate 挂到自己的
         # contentItem 下，层级不固定，因此递归搜查带 widgetIndex 属性的项。
         # 位置用 mapToScene 换算，自动处理 contentItem 偏移。
+        widget_rects: list[QRect] = []
         widgets_layout = widgets_loader.findChild(QObject, "widgetsFlow")
         if widgets_layout:
             def visit(item):
@@ -433,6 +434,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
             found = False
             for rect in visit(widgets_layout):
                 found = True
+                widget_rects.append(rect)
                 mask = mask.united(QRegion(rect))
 
             # 兜底：若遍历未找到任何 delegate（例如 QML 层级变动），
@@ -442,12 +444,14 @@ class WidgetsWindow(ReleasableWindow, QObject):
                 layout_w = int(widgets_layout.width())
                 layout_h = int(widgets_layout.height())
                 if layout_w > 0 and layout_h > 0:
-                    mask = mask.united(QRegion(QRect(
+                    layout_rect = QRect(
                         int(widgets_layout.mapToScene(QPointF(0.0, 0.0)).x()),
                         int(widgets_layout.mapToScene(QPointF(0.0, 0.0)).y()),
                         layout_w,
                         layout_h,
-                    )))
+                    )
+                    widget_rects.append(layout_rect)
+                    mask = mask.united(QRegion(layout_rect))
 
         # 浮窗区域加入 mask
         floating_container = self.root_window.findChild(QObject, "floatingWidgetContainer")
@@ -460,6 +464,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
             fw_h = int(floating_container.height() * fw_scale)
             if fw_w > 0 and fw_h > 0:
                 rect = QRect(fw_x, fw_y, fw_w, fw_h)
+                widget_rects.append(rect)
                 mask = mask.united(QRegion(rect))
 
         self.interactive_rect = mask
@@ -470,7 +475,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
             mask = QRegion(QRect(0, 0, 1, 1))
         self.root_window.setMask(mask)
         # 只模糊小组件实际占据的区域，避免整屏模糊。
-        self._set_widget_blur(not self.interactive_rect.isEmpty())
+        self._set_widget_blur(widget_rects)
 
     def update_mouse_state(self):
         if not self.interactive_rect:
