@@ -14,6 +14,10 @@ Item {
     property real spacing: host.spacing
     property string widgetInstanceId: (typeof model !== "undefined" && model)
                                        ? (model.instanceId || "") : ""
+    // 实际可见的小组件内容（不含槽位右侧 spacing），供 Python 计算模糊区域。
+    readonly property Item contentItem: loader.item
+    readonly property real contentCornerRadius: (loader.item
+        && loader.item.cornerRadius !== undefined) ? loader.item.cornerRadius : 0
 
     signal widgetTapped()
 

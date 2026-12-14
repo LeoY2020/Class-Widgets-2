@@ -31,6 +31,11 @@ Item {
         : 0
 
     objectName: "floatingWidgetContainer"
+    // 实际可见的浮窗内容，供 Python 计算模糊区域与圆角。
+    readonly property Item contentItem: floatingLoader.item
+    readonly property real contentCornerRadius: (floatingLoader.item
+        && floatingLoader.item.cornerRadius !== undefined)
+        ? floatingLoader.item.cornerRadius : 0
     visible: animationReady
     z: 100
     width: contentWidth * scaleFactor

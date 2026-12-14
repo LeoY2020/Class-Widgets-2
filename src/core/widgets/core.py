@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
-from PySide6.QtCore import QObject, Signal, QRect, QPointF, Qt, QTimer
-from PySide6.QtGui import QRegion, QCursor
+from PySide6.QtCore import QObject, Signal, QRect, QRectF, QPointF, Qt, QTimer
+from PySide6.QtGui import QRegion, QCursor, QPainterPath
 from PySide6.QtWidgets import QWidget
 from loguru import logger
 
@@ -309,13 +309,66 @@ class WidgetsWindow(ReleasableWindow, QObject):
         except Exception:
             logger.exception("Failed to enable widget background blur")
 
-    def _set_widget_blur(self, rects: list[QRect]):
+    @staticmethod
+    def _item_blur_geometry(item) -> tuple[QRect, float] | None:
+        """返回小组件实际可见区域的场景矩形与圆角半径。
+
+        delegate 的宽度包含右侧 spacing，直接使用会让模糊扩展到组件之间
+        的间隙；这里改用 loader 中的实际内容项，并随其缩放/动画映射到场景。
+        """
+        try:
+            content = item.property("contentItem")
+            if content is None:
+                return None
+            content_w = float(content.width())
+            content_h = float(content.height())
+            if content_w <= 1 or content_h <= 1:
+                return None
+
+            top_left = content.mapToScene(QPointF(0.0, 0.0))
+            bottom_right = content.mapToScene(
+                QPointF(content_w, content_h)
+            )
+            left = int(round(min(top_left.x(), bottom_right.x())))
+            top = int(round(min(top_left.y(), bottom_right.y())))
+            width = int(round(abs(bottom_right.x() - top_left.x())))
+            height = int(round(abs(bottom_right.y() - top_left.y())))
+            if width <= 1 or height <= 1:
+                return None
+
+            radius = float(item.property("contentCornerRadius") or 0.0)
+            # 内容可能被 visualScale / 拖拽缩放，按实际宽度换算圆角。
+            radius *= width / content_w
+            radius = max(0.0, min(radius, min(width, height) / 2))
+            return QRect(left, top, width, height), radius
+        except Exception:
+            logger.debug("Failed to compute widget blur geometry")
+            return None
+
+    @staticmethod
+    def _apply_rounded_mask(
+        helper: QWidget, width: int, height: int, radius: float
+    ):
+        """让模糊辅助窗口跟随小组件圆角，避免四角露出矩形模糊。"""
+        if radius <= 0.5:
+            helper.clearMask()
+            return
+        path = QPainterPath()
+        path.addRoundedRect(
+            QRectF(0.0, 0.0, float(width), float(height)),
+            radius,
+            radius,
+        )
+        helper.setMask(QRegion(path.toFillPolygon().toPolygon()))
+
+    def _set_widget_blur(self, rects: list[tuple[QRect, float]]):
         """只对每个小组件自身的矩形区域启用背景模糊。
 
         主窗口是整个屏幕大小的透明窗口，直接在主窗口上启用
         ``SetWindowCompositionAttribute`` 会把整屏都模糊掉。这里改为给每个
         小组件创建一个与它完全等大的透明辅助窗口，只对这些小窗口启用
         Acrylic 模糊，并把它们压在主窗口下方，因此只有小组件背景被模糊。
+        辅助窗口同时按组件圆角裁剪，并排除组件之间的 spacing。
         """
         if sys.platform != "win32" or not self.root_window:
             return
@@ -340,13 +393,16 @@ class WidgetsWindow(ReleasableWindow, QObject):
                     helper.hide()
                     continue
 
-                rect = rects[index]
+                rect, radius = rects[index]
+                width = int(rect.width())
+                height = int(rect.height())
                 helper.setGeometry(
                     int(self.root_window.x() + rect.x()),
                     int(self.root_window.y() + rect.y()),
-                    int(rect.width()),
-                    int(rect.height()),
+                    width,
+                    height,
                 )
+                self._apply_rounded_mask(helper, width, height, radius)
                 helper.show()
                 if not helper.property("cw_blur_enabled"):
                     self._enable_accent_blur(helper)
@@ -412,9 +468,11 @@ class WidgetsWindow(ReleasableWindow, QObject):
         # 小组件在 WidgetsLayout（水平 ListView）中。ListView 会把 delegate 挂到自己的
         # contentItem 下，层级不固定，因此递归搜查带 widgetIndex 属性的项。
         # 位置用 mapToScene 换算，自动处理 contentItem 偏移。
-        widget_rects: list[QRect] = []
+        widget_rects: list[tuple[QRect, float]] = []
         widgets_layout = widgets_loader.findChild(QObject, "widgetsFlow")
         if widgets_layout:
+            spacing = float(widgets_layout.property("spacing") or 0.0)
+
             def visit(item):
                 for child in item.childItems():
                     if child.property("widgetIndex") is not None:
@@ -427,15 +485,30 @@ class WidgetsWindow(ReleasableWindow, QObject):
                             int(child.width()),
                             int(child.height()),
                         )
-                        yield rect
+                        yield rect, child
                     else:
                         yield from visit(child)
 
             found = False
-            for rect in visit(widgets_layout):
+            for rect, child in visit(widgets_layout):
                 found = True
-                widget_rects.append(rect)
                 mask = mask.united(QRegion(rect))
+                geometry = self._item_blur_geometry(child)
+                if geometry is None:
+                    # 内容尚未加载时退回 delegate 几何，并手动扣掉右侧 spacing。
+                    grow = float(child.property("growFactor") or 1.0)
+                    inset = int(round(spacing * grow / 2))
+                    fallback_width = max(rect.width() - inset * 2, 1)
+                    geometry = (
+                        QRect(
+                            rect.x() + inset,
+                            rect.y(),
+                            fallback_width,
+                            rect.height(),
+                        ),
+                        0.0,
+                    )
+                widget_rects.append(geometry)
 
             # 兜底：若遍历未找到任何 delegate（例如 QML 层级变动），
             # 退化为使用容器自身几何。否则 mask 会是空的，
@@ -450,7 +523,7 @@ class WidgetsWindow(ReleasableWindow, QObject):
                         layout_w,
                         layout_h,
                     )
-                    widget_rects.append(layout_rect)
+                    widget_rects.append((layout_rect, 0.0))
                     mask = mask.united(QRegion(layout_rect))
 
         # 浮窗区域加入 mask
@@ -464,8 +537,14 @@ class WidgetsWindow(ReleasableWindow, QObject):
             fw_h = int(floating_container.height() * fw_scale)
             if fw_w > 0 and fw_h > 0:
                 rect = QRect(fw_x, fw_y, fw_w, fw_h)
-                widget_rects.append(rect)
                 mask = mask.united(QRegion(rect))
+                geometry = self._item_blur_geometry(floating_container)
+                if geometry is None:
+                    radius = float(
+                        floating_container.property("contentCornerRadius") or 0.0
+                    ) * fw_scale
+                    geometry = (rect, radius)
+                widget_rects.append(geometry)
 
         self.interactive_rect = mask
         if mask.isEmpty():
